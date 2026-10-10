@@ -25,13 +25,10 @@
     background: var(--color-bg-control-active);
     color: var(--color-text);
     box-shadow: 0 0 0.2em var(--color-shadow);
+    outline: var(--width-border) solid var(--color-bg-control-active);
   }
 
   &.toggle__option--disabled {
     opacity: 0.5;
-  }
-
-  input {
-    @include hiding.hide-checkbox;
   }
 }
