@@ -7,7 +7,7 @@ import pLimit from 'p-limit';
 import { basename, dirname, extname, isAbsolute, join } from 'path';
 
 import { Timestamp } from '@models/timestamp.ts';
-import VisionMixer, { Scene, ScreenshotData, VideoInput } from '@services/vision-mixer-service.ts';
+import VisionMixer, { PerformanceStats, Scene, ScreenshotData, VideoInput } from '@services/vision-mixer-service.ts';
 import { delayResult } from '@util/async.ts';
 import { Config, getConfig } from '@util/configuration/config.ts';
 import { getLogger } from '@util/logger.ts';
@@ -125,6 +125,16 @@ export default class ObsClient implements VisionMixer {
   public getOutputDimensions(): ResultAsync<{ width: number; height: number }, Error> {
     return this.getVideoDimensions()
       .map(resp => ({ width: resp.outputWidth, height: resp.outputHeight }));
+  }
+
+  public getPerformanceStats(): ResultAsync<PerformanceStats, Error> {
+    return this.obs.call('GetStats')
+      .map(resp => ({
+        renderSkippedFrames: resp.renderSkippedFrames,
+        renderTotalFrames: resp.renderTotalFrames,
+        outputSkippedFrames: resp.outputSkippedFrames,
+        outputTotalFrames: resp.outputTotalFrames,
+      }));
   }
 
   public getSceneList(): ResultAsync<Scene[], Error> {
@@ -298,7 +308,7 @@ export default class ObsClient implements VisionMixer {
           requestType: 'GetProfileList',
         },
       ],
-      { executionType: RequestBatchExecutionType.SerialFrame },
+      { executionType: RequestBatchExecutionType.Parallel },
     )
       .andThen(resps => {
         const [
@@ -514,7 +524,7 @@ export default class ObsClient implements VisionMixer {
           }
         },
       ],
-      { executionType: RequestBatchExecutionType.SerialFrame },
+      { executionType: RequestBatchExecutionType.Parallel },
     ).map(resps => {
       const [
         { responseData: streamResp },

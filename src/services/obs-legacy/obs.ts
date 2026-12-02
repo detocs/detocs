@@ -7,7 +7,7 @@ import { dirname, extname, isAbsolute, join, basename } from 'path';
 import pLimit from 'p-limit';
 
 import { Timestamp } from '@models/timestamp.ts';
-import VisionMixer, { ImageData, Scene, ScreenshotData, TimestampData, VideoInput } from '@services/vision-mixer-service.ts';
+import VisionMixer, { ImageData, PerformanceStats, Scene, ScreenshotData, TimestampData, VideoInput } from '@services/vision-mixer-service.ts';
 import { Config, getConfig } from '@util/configuration/config.ts';
 import { Watcher, waitForFile } from '@util/fs.ts';
 import { getLogger } from '@util/logger.ts';
@@ -230,6 +230,16 @@ export default class ObsLegacyClient implements VisionMixer {
   public getOutputDimensions(): ResultAsync<{ width: number; height: number }, Error> {
     return this.obs.send('GetVideoInfo', true)
       .map(resp => ({ width: resp.outputWidth, height: resp.outputHeight }));
+  }
+
+  public getPerformanceStats(): ResultAsync<PerformanceStats, Error> {
+    return this.obs.send('GetStats', true)
+      .map(resp => ({
+        renderSkippedFrames: resp.stats['render-missed-frames'],
+        renderTotalFrames: resp.stats['render-total-frames'],
+        outputSkippedFrames: resp.stats['output-skipped-frames'],
+        outputTotalFrames: resp.stats['output-total-frames'],
+      }));
   }
 
   public getSceneList(): ResultAsync<Scene[], Error> {

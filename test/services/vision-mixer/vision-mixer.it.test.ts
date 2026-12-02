@@ -1,4 +1,4 @@
-import { jest, describe, it, expect, beforeAll, afterAll } from '@jest/globals';
+import { jest, describe, it, expect, beforeAll, afterAll, afterEach } from '@jest/globals';
 
 import VisionMixer from '@services/vision-mixer-service.ts';
 import { sleep, toPromise, waitUntil } from '@util/async.ts';
@@ -12,12 +12,23 @@ import {
   setupObs30,
   setupObs31,
   setupObs32,
+  setupObs33,
 } from './setup-obs.ts';
 
 type SetupFn = () => Promise<{
   visionMixer: VisionMixer,
   teardown: () => void,
 }>;
+
+async function performanceCheck(vm: VisionMixer, callback: () => void): Promise<void> {
+  const beforeStats = await toPromise(vm.getPerformanceStats());
+  await callback();
+  const afterStats = await toPromise(vm.getPerformanceStats());
+  const droppedRenderFrames = afterStats.renderSkippedFrames - beforeStats.renderSkippedFrames;
+  const droppedOutputFrames = afterStats.outputSkippedFrames - beforeStats.outputSkippedFrames;
+  expect(droppedRenderFrames).toBe(0);
+  expect(droppedOutputFrames).toBe(0);
+}
 
 describe.each([
   ['OBS 27', setupObs27],
@@ -26,6 +37,7 @@ describe.each([
   ['OBS 30', setupObs30],
   ['OBS 31', setupObs31],
   ['OBS 32', setupObs32],
+  ['OBS 33', setupObs33],
 ])('%s integration', (_: string, setupFn: SetupFn) => {
   let vm: VisionMixer;
   let teardown: () => void;
@@ -39,6 +51,12 @@ describe.each([
 
   afterAll(() => {
     teardown();
+  });
+
+  afterEach(async () => {
+    if (vm.isConnected()) {
+      await toPromise(vm.disconnect());
+    }
   });
 
   it('can connect', async () => {
@@ -67,60 +85,61 @@ describe.each([
   });
 
   it('can get output dimensions', async () => {
+    await toPromise(vm.connect());
     const dims = await toPromise(vm.getOutputDimensions());
-    await sleep(100);
-    await toPromise(vm.disconnect());
     expect(dims.width).toBe(1280);
     expect(dims.height).toBe(720);
   });
 
   it('can start and stop recording', async () => {
-    const started = jest.fn();
-    const stopped = jest.fn();
-    await toPromise(vm.connect());
-    expect(await toPromise(vm.isRecording())).toBe(false);
-    vm.onRecordingStart(started);
-    vm.onRecordingStop(stopped);
-    await toPromise(vm.startRecording());
-    await waitUntil(() => toPromise(
-      vm.getTimestamps()
-        .map(t => toMillis(t.recordingTimestamp ?? '0:00:00') > 0),
-    ), 10_000);
-    expect(started).toBeCalledTimes(1);
-    expect(await toPromise(vm.isRecording())).toBe(true);
-    await toPromise(vm.stopRecording());
-    await waitUntil(() => toPromise(vm.isRecording().map(b => !b)), 10_000);
-    expect(stopped).toBeCalledTimes(1);
-    expect(await toPromise(vm.isRecording())).toBe(false);
-    await toPromise(vm.disconnect());
+    await performanceCheck(vm, async () => {
+      const started = jest.fn();
+      const stopped = jest.fn();
+      await toPromise(vm.connect());
+      expect(await toPromise(vm.isRecording())).toBe(false);
+      vm.onRecordingStart(started);
+      vm.onRecordingStop(stopped);
+      await toPromise(vm.startRecording());
+      await waitUntil(() => toPromise(
+        vm.getTimestamps()
+          .map(t => toMillis(t.recordingTimestamp ?? '0:00:00') > 0),
+      ), 10_000);
+      expect(started).toBeCalledTimes(1);
+      expect(await toPromise(vm.isRecording())).toBe(true);
+      await toPromise(vm.stopRecording());
+      await waitUntil(() => toPromise(vm.isRecording().map(b => !b)), 10_000);
+      expect(stopped).toBeCalledTimes(1);
+      expect(await toPromise(vm.isRecording())).toBe(false);
+    });
   }, 25_000);
 
 
   it('can get timestamps', async () => {
-    await toPromise(vm.startRecording());
-    await waitUntil(() => toPromise(
-      vm.getTimestamps()
-        .map(t => toMillis(t.recordingTimestamp ?? '0:00:00') > 0),
-    ), 10_000);
-    const status1 = await toPromise(vm.getTimestamps());
-    await sleep(1000);
-    const status2 = await toPromise(vm.getTimestamps());
-    await toPromise(vm.stopRecording());
-    await waitUntil(() => toPromise(vm.isRecording().map(b => !b)), 10_000);
-    await toPromise(vm.disconnect());
-    expect(status1.streamTimestamp).toBeNull();
-    expect(status1.recordingTimestamp).not.toBeNull();
-    expect(validateTimestamp(status1.recordingTimestamp ?? '')).toBe(true);
-    const millis1 = toMillis(status1.recordingTimestamp ?? '');
-    expect(millis1).toBeGreaterThan(0);
-    expect(millis1).toBeLessThan(2000);
-    expect(status2.streamTimestamp).toBeNull();
-    expect(status2.recordingTimestamp).not.toBeNull();
-    expect(validateTimestamp(status2.recordingTimestamp ?? '')).toBe(true);
-    const millis2 = toMillis(status2.recordingTimestamp ?? '');
-    expect(millis2).toBeGreaterThan(0);
-    expect(millis2).toBeLessThan(2000);
-    expect(millis2 - millis1).toBeGreaterThan(900);
+    await performanceCheck(vm, async () => {
+      await toPromise(vm.startRecording());
+      await waitUntil(() => toPromise(
+        vm.getTimestamps()
+          .map(t => toMillis(t.recordingTimestamp ?? '0:00:00') > 0),
+      ), 10_000);
+      const status1 = await toPromise(vm.getTimestamps());
+      await sleep(1000);
+      const status2 = await toPromise(vm.getTimestamps());
+      await toPromise(vm.stopRecording());
+      await waitUntil(() => toPromise(vm.isRecording().map(b => !b)), 10_000);
+      expect(status1.streamTimestamp).toBeNull();
+      expect(status1.recordingTimestamp).not.toBeNull();
+      expect(validateTimestamp(status1.recordingTimestamp ?? '')).toBe(true);
+      const millis1 = toMillis(status1.recordingTimestamp ?? '');
+      expect(millis1).toBeGreaterThan(0);
+      expect(millis1).toBeLessThan(2000);
+      expect(status2.streamTimestamp).toBeNull();
+      expect(status2.recordingTimestamp).not.toBeNull();
+      expect(validateTimestamp(status2.recordingTimestamp ?? '')).toBe(true);
+      const millis2 = toMillis(status2.recordingTimestamp ?? '');
+      expect(millis2).toBeGreaterThan(0);
+      expect(millis2).toBeLessThan(2000);
+      expect(millis2 - millis1).toBeGreaterThan(900);
+    });
   }, 15_000);
 
   it('can get recording folder', async () => {
@@ -130,42 +149,45 @@ describe.each([
   });
 
   it('can get recording file', async () => {
-    await toPromise(vm.startRecording());
-    await waitUntil(() => toPromise(
-      vm.getTimestamps()
-        .map(t => toMillis(t.recordingTimestamp ?? '0:00:00') > 0),
-    ), 10_000);
-    const file = await toPromise(vm.getRecordingFile());
-    await toPromise(vm.stopRecording());
-    await waitUntil(() => toPromise(vm.isRecording().map(b => !b)), 10_000);
-    await toPromise(vm.disconnect());
-    expect(file).toContain('detocs-testing');
+    await performanceCheck(vm, async () => {
+      await toPromise(vm.startRecording());
+      await waitUntil(() => toPromise(
+        vm.getTimestamps()
+          .map(t => toMillis(t.recordingTimestamp ?? '0:00:00') > 0),
+      ), 10_000);
+      const file = await toPromise(vm.getRecordingFile());
+      await toPromise(vm.stopRecording());
+      await waitUntil(() => toPromise(vm.isRecording().map(b => !b)), 10_000);
+      expect(file).toContain('detocs-testing');
+    });
   }, 15_000);
 
   it('can save replay buffer', async () => {
     const replay = await toPromise(vm.saveReplayBuffer());
-    await toPromise(vm.disconnect());
     expect(replay).toContain('detocs-testing');
   });
 
-  it('can save get source thumbnail with default size', async () => {
-    const thumb = await toPromise(vm.getSourceScreenshot('Scene'));
-    await toPromise(vm.disconnect());
-    expect(parseWidth(thumb.data)).toBe(1920);
-    expect(parseHeight(thumb.data)).toBe(1080);
+  it('can get source screenshot with default size', async () => {
+    await performanceCheck(vm, async () => {
+      const thumb = await toPromise(vm.getSourceScreenshot('Scene'));
+      expect(parseWidth(thumb.data)).toBe(1920);
+      expect(parseHeight(thumb.data)).toBe(1080);
+    });
   });
 
-  it('can save get source thumbnail with set height', async () => {
-    const thumb = await toPromise(vm.getSourceScreenshot('Scene', { height: 180 }));
-    await toPromise(vm.disconnect());
-    expect(parseWidth(thumb.data)).toBe(320);
-    expect(parseHeight(thumb.data)).toBe(180);
+  it('can get source screenshot with set height', async () => {
+    await performanceCheck(vm, async () => {
+      const thumb = await toPromise(vm.getSourceScreenshot('Scene', { height: 180 }));
+      expect(parseWidth(thumb.data)).toBe(320);
+      expect(parseHeight(thumb.data)).toBe(180);
+    });
   });
 
-  it('can save get current source thumbnail', async () => {
-    const thumb = await toPromise(vm.getSourceScreenshot('Scene'));
-    await toPromise(vm.disconnect());
-    expect(parseWidth(thumb.data)).toBe(1920);
-    expect(parseHeight(thumb.data)).toBe(1080);
+  it('can get current source screenshot', async () => {
+    await performanceCheck(vm, async () => {
+      const thumb = await toPromise(vm.getCurrentScreenshot());
+      expect(parseWidth(thumb.data)).toBe(1920);
+      expect(parseHeight(thumb.data)).toBe(1080);
+    });
   });
 }, 300_000);

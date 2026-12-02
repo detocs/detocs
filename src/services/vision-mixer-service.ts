@@ -23,6 +23,13 @@ export interface VideoInput {
   name: string;
 }
 
+export interface PerformanceStats {
+  renderSkippedFrames: number;
+  renderTotalFrames: number;
+  outputSkippedFrames: number;
+  outputTotalFrames: number;
+}
+
 export default interface VisionMixer {
   name(): string;
   connect(): ResultAsync<void, Error>;
@@ -32,6 +39,7 @@ export default interface VisionMixer {
 
   // TODO: Distinguish between canvas and video resolution
   getOutputDimensions(): ResultAsync<{ width: number; height: number }, Error>;
+  getPerformanceStats(): ResultAsync<PerformanceStats, Error>;
 
   getSceneList(): ResultAsync<Scene[], Error>;
   onSceneListUpdate(cb: (scenes: Scene[]) => void): void;
