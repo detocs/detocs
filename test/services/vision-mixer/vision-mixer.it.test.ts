@@ -12,8 +12,10 @@ import {
   setupObs30,
   setupObs31,
   setupObs32,
+  setupObs32Relative,
   setupObs33,
 } from './setup-obs.ts';
+import { existsSync } from 'fs';
 
 type SetupFn = () => Promise<{
   visionMixer: VisionMixer,
@@ -37,6 +39,7 @@ describe.each([
   ['OBS 30', setupObs30],
   ['OBS 31', setupObs31],
   ['OBS 32', setupObs32],
+  ['OBS 32 Relative', setupObs32Relative],
   ['OBS 33', setupObs33],
 ])('%s integration', (_: string, setupFn: SetupFn) => {
   let vm: VisionMixer;
@@ -146,6 +149,7 @@ describe.each([
     const folder = await toPromise(vm.getRecordingFolder());
     await toPromise(vm.disconnect());
     expect(folder).toContain('detocs-testing');
+    expect(existsSync(folder)).toBe(true);
   });
 
   it('can get recording file', async () => {
@@ -159,12 +163,16 @@ describe.each([
       await toPromise(vm.stopRecording());
       await waitUntil(() => toPromise(vm.isRecording().map(b => !b)), 10_000);
       expect(file).toContain('detocs-testing');
+      expect(existsSync(file || '')).toBe(true);
     });
   }, 15_000);
 
   it('can save replay buffer', async () => {
-    const replay = await toPromise(vm.saveReplayBuffer());
-    expect(replay).toContain('detocs-testing');
+    await performanceCheck(vm, async () => {
+      const replay = await toPromise(vm.saveReplayBuffer());
+      expect(replay).toContain('detocs-testing');
+      expect(existsSync(replay)).toBe(true);
+    });
   });
 
   it('can get source screenshot with default size', async () => {

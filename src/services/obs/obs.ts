@@ -8,7 +8,7 @@ import { basename, dirname, extname, isAbsolute, join } from 'path';
 
 import { Timestamp } from '@models/timestamp.ts';
 import VisionMixer, { PerformanceStats, Scene, ScreenshotData, VideoInput } from '@services/vision-mixer-service.ts';
-import { delayResult } from '@util/async.ts';
+import { delayResult, race } from '@util/async.ts';
 import { Config, getConfig } from '@util/configuration/config.ts';
 import { getLogger } from '@util/logger.ts';
 import * as png from '@util/png.ts';
@@ -447,21 +447,12 @@ export default class ObsClient implements VisionMixer {
         return this.obs.call('GetRecordDirectory')
           .andThen(resp => {
             const folder = resp.recordDirectory;
-            let asyncFolder = okAsync<string, Error>(folder);
-            if (!isAbsolute(folder)) {
-              // Some super cool guy is using relative paths with OBS
-              logger.debug(`Non-absolute path found: ${folder}\n` +
-                'Attempting to find OBS binary path.');
-              asyncFolder = this.getBinPath()
-                .map(obsBinPath => {
-                  return join(obsBinPath, folder);
-                });
-            }
-            return asyncFolder.map(folder => {
-              this.currentRecordingFolder = folder;
-              logger.info(`Recording folder: ${this.currentRecordingFolder}`);
-              return folder;
-            });
+            return this.absolutifyPath(folder)
+              .map(folder => {
+                this.currentRecordingFolder = folder;
+                logger.info(`Recording folder: ${this.currentRecordingFolder}`);
+                return folder;
+              });
           })
           .match(
             t => t,
@@ -497,6 +488,19 @@ export default class ObsClient implements VisionMixer {
       }
       return ok(dirname(listener.bin));
     });
+  }
+
+  private absolutifyPath(path: string): ResultAsync<string, Error> {
+    if (isAbsolute(path)) {
+      return okAsync(path);
+    }
+    // Some super cool guy is using relative paths with OBS
+    logger.debug(`Non-absolute path found: ${path}\n` +
+      'Attempting to find OBS binary path.');
+    return this.getBinPath()
+      .map(obsBinPath => {
+        return join(obsBinPath, path);
+      });
   }
 
   public getCurrentScreenshot(
@@ -570,18 +574,19 @@ export default class ObsClient implements VisionMixer {
   }
 
   public saveReplayBuffer(): ResultAsync<string, Error> {
-    const promise = new Promise<string>((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('Timed out while waiting for replay file')), 30 * 1000);
+    const timeout = okAsync('Timed out while waiting for replay file')
+      .andThen(delayResult<string, Error>(10 * 1000))
+      .andThen(msg => err(new Error(msg)));
+
+    const prom = ResultAsync.fromPromise(new Promise<string>(resolve => {
       this.obs.once('ReplayBufferSaved', evt => {
-        clearTimeout(timeout);
         resolve(evt.savedReplayPath);
       });
       this.obs.call('SaveReplayBuffer');
-    });
-    return ResultAsync.fromPromise(
-      promise,
-      e => e as Error,
-    );
+    }), e => e as Error)
+      .andThen(path => this.absolutifyPath(path));
+
+    return race([prom, timeout]);
   }
 }
 

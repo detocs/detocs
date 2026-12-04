@@ -124,6 +124,24 @@ export async function setupObs32(): Promise<{
   });
 }
 
+export async function setupObs32Relative(): Promise<{
+  visionMixer: VisionMixer,
+  teardown: () => void,
+}> {
+  const obs = await installObs('obs32-windows_relative.ps1');
+  const config: Config['obs'] = {
+    address: 'localhost:41241',
+    password: 'test1234',
+    webSocketVersion: 5,
+  };
+  const obsConn = new ObsConnectionImpl(new ObsWebSocket(), config);
+  const obsClient = new ObsClient(obsConn, config);
+  return ({
+    visionMixer: obsClient,
+    teardown: () => obs.kill(),
+  });
+}
+
 export async function setupObs33(): Promise<{
   visionMixer: VisionMixer,
   teardown: () => void,

@@ -1,4 +1,4 @@
-import { ResultAsync } from 'neverthrow';
+import { err, ok, Result, ResultAsync } from 'neverthrow';
 import pLimit = require('p-limit');
 import { performance } from 'perf_hooks';
 
@@ -47,4 +47,13 @@ export async function waitUntil(
     }
     await sleep(intervalMs);
   }
+}
+
+export  function race<V, E>(results: ResultAsync<V, E>[]): ResultAsync<V, E> {
+  const prom: Promise<Result<V, E>> = Promise.race(results.map(r => r.match(
+    v => ok(v),
+    e => err(e),
+  )));
+  return ResultAsync.fromSafePromise(prom)
+    .andThen(r => r);
 }
